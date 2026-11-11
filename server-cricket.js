@@ -12,6 +12,7 @@ let matchFetchPromise = null;
 const ESPN_RESULT_TTL_MS = 2 * 60 * 1000;
 const espnResultCache = new Map();
 const espnResultPromises = new Map();
+const savedEspnResults = require(path.join(__dirname, "data/espn-verified-results.json")).results;
 
 app.use(cors());
 app.use(express.json());
@@ -1029,6 +1030,18 @@ async function getEspnIndiaResults() {
     });
   }));
   const confirmed = new Map();
+  for (const saved of savedEspnResults) {
+    if (Date.parse(saved.checkedAt) > Date.now() || Date.parse(saved.startISO) > Date.now()) continue;
+    const category = saved.teams.includes("India Women") ? INDIA_WOMEN_CATEGORY : INDIA_CATEGORY;
+    confirmed.set(`${category}|${saved.espnMatchId}`, {
+      ...saved, id: `espn-result-${saved.espnMatchId}`, category,
+      name: getMatchName(saved.teams), state: "Finished", resultPending: false,
+      source: "ESPN Cricket (saved verified result)", verifiedAt: saved.checkedAt, timeTBA: false,
+      score: saved.scores.map(row => `${row.team} ${row.score}${row.overs ? ` (${row.overs} ov)` : ""}`).join(" | ") || saved.status,
+      rawText: saved.status,
+      verification: { status: "verified", provider: "ESPN Cricket", checkedAt: saved.checkedAt, url: saved.url, saved: true }
+    });
+  }
   for (const entry of espnResultCache.values()) {
     for (const match of entry.matches) {
       const key = `${match.category}|${match.espnMatchId}`;

@@ -143,6 +143,16 @@ async function main() {
   assert.ok(cached.matches.some(match => match.espnMatchId === "1539439"));
   assert.equal(cached.matches[0].verification.checkedAt, first[0].matches[0].verification.checkedAt);
 
+  const saved = JSON.parse(fs.readFileSync(path.join(root, 'data/espn-verified-results.json'), 'utf8')).results;
+  now = Math.max(...saved.map(match => Date.parse(match.checkedAt))) + 1000;
+  evaluate(server, 'espnResultCache.clear()');
+  const coldOutage = await evaluate(server, 'getEspnIndiaResults()');
+  assert.ok(coldOutage.checks.every(check => check.status === 'unavailable'));
+  const savedAbandonment = coldOutage.matches.find(match => match.espnMatchId === '1539439');
+  assert.equal(savedAbandonment.status, abandoned.status);
+  assert.equal(savedAbandonment.verification.saved, true);
+  assert.equal(coldOutage.matches.filter(match => match.category === 'Indian Women').length, 6);
+
   server.getEspnIndiaResults = async () => ({ matches: [], checks: [] });
   server.scrapeWomensT20WorldCupBase = async () => [{ id: "incomplete-result", url: "/123/ind-vs-nz-3rd-odi", slug: "ind-vs-nz-3rd-odi",
     teams: ["India", "New Zealand"], category: "Indian Men", titleText: "India vs New Zealand - Complete", stateHint: "Finished" }];
