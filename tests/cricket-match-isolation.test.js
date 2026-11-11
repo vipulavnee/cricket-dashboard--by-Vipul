@@ -10,6 +10,7 @@ class ScheduleDate extends Date {
 }
 const server = vm.createContext({ require, __dirname: root, process, console, Date: ScheduleDate });
 vm.runInContext(serverSource.slice(0, serverSource.lastIndexOf("app.listen(")), server);
+vm.runInContext("getEspnIndiaResults = async()=>({matches:[],checks:[]})", server);
 const html = fs.readFileSync(path.join(root, "public/cricket-dashboard.html"), "utf8");
 const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1]).join("\n");
 const dashboard = vm.createContext({ console, Date: ScheduleDate });
@@ -133,7 +134,7 @@ async function main() {
   const womenTest = indiaWomen.find(match => match.id === 'india-women-1543896');
   assert.equal(womenTest.scheduledDays, 4);
   server.womenTest = womenTest;
-  assert.equal(evaluate(server, "scheduledFixtureState(womenTest, Date.parse('2026-12-13T10:00:00Z'))"), 'Finished');
+  assert.equal(evaluate(server, "scheduledFixtureState(womenTest, Date.parse('2026-12-13T10:00:00Z'))"), 'Unknown');
   dashboard.womenMatches = JSON.parse(JSON.stringify(indiaWomen));
   evaluate(dashboard, "allMatches=withLocalSchedule(womenMatches); activeCompetition='Indian Women'");
   assert.equal(evaluate(dashboard, 'getTournamentMatches().length'), 30);

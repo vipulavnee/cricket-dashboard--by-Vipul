@@ -232,9 +232,7 @@ const LOCAL_SCHEDULE_COPY = [
 function scheduleState(match){
   const start=Date.parse(match?.startISO||"");
   if(!Number.isFinite(start)||start>Date.now())return"Upcoming";
-  const text=`${match?.matchNo||""} ${match?.url||""}`.toLowerCase();
-  const hours=text.includes("odi")?9:text.includes("test")?120:5;
-  return Date.now()-start<=hours*60*60*1000?"Live":"Finished";
+  return "Unknown";
 }
 
 function scheduleFallback(match){
@@ -249,9 +247,10 @@ function scheduleFallback(match){
   return {
     ...match,
     state,
-    status:state==="Live"?"Match in progress - live score pending":"Result pending update",
+    resultPending:true,
+    status:"Score/result awaiting verification",
     source:"Local schedule pending result",
-    score:state==="Live"?"Live score pending":"Result pending update",
+    score:"Score/result awaiting verification",
     scores:[],
     rawText:""
   };
@@ -476,7 +475,7 @@ function dedupeDashboardMatches(list){
     const isVerified=/local verified result/i.test(source)?1:0;
     const isPending=/local schedule pending result/i.test(source)?1:0;
     const isLocal=/local/i.test(source)?1:0;
-    return(stateRank[stateOf(match)]||0)*1000+isVerified*200+hasStart*100+hasScore*20+isLocal-isPending*50;
+    return(match?.verification?.status==="verified"?10000:0)+(stateRank[stateOf(match)]||0)*1000+isVerified*200+hasStart*100+hasScore*20+isLocal-isPending*50;
   };
 
   for(const match of list){
@@ -500,7 +499,8 @@ function dedupeDashboardMatches(list){
 
 /* Retained only as an inert historical reference; live tournament data comes from the server. */
 const $ = id => document.getElementById(id);
-const stateOf = m => String(m?.state || "").trim();
+const isResultPending = m => Boolean(m?.resultPending) || /^(?:result|score\/result).*?(?:pending|awaiting|unverified)/i.test(String(m?.status||""));
+const stateOf = m => isResultPending(m)?"Unknown":String(m?.state || "").trim();
 const isODI = m => fixtureFormatKey(m)==="odi";
 const isTest = m => fixtureFormatKey(m)==="test" || m?.category==="Test Championship";
 const inningsOvers = m => isODI(m) ? 50 : 20;
@@ -681,7 +681,7 @@ function getDisplayMatches(){
     if(numbered.length)return numbered;
   }
   const live=matches.filter(m=>stateOf(m)==="Live");
-  const finished=matches.filter(m=>stateOf(m)==="Finished").sort((a,b)=>activeCompetition==="Test Championship"
+  const finished=matches.filter(m=>stateOf(m)==="Finished"||isResultPending(m)).sort((a,b)=>activeCompetition==="Test Championship"
     ? finishedEndSortValue(b)-finishedEndSortValue(a)
     : finishedSortValue(b)-finishedSortValue(a));
   const upcoming=matches.filter(isFutureUpcoming).sort((a,b)=>parseStartTime(a)-parseStartTime(b));
@@ -792,7 +792,8 @@ function getPrimaryMatch(){
   }
 
   const matches = getTournamentMatches();
-  const finished = matches.find(m => stateOf(m) === "Finished");
+  const finished = matches.filter(m => stateOf(m) === "Finished" || isResultPending(m))
+    .sort((a,b)=>activeCompetition==="Test Championship"?finishedEndSortValue(b)-finishedEndSortValue(a):finishedSortValue(b)-finishedSortValue(a))[0];
   const upcoming = getUpcomingMatch();
 
   const autoFollowLatest = activeFilter === "All";
@@ -905,7 +906,7 @@ function listStatusText(match){
 
 function badge(s){
   const c=s==="Live"?"live":s==="Upcoming"?"upcoming":s==="Finished"?"finished":"";
-  return `<span class="pill ${c}">${s==="Live"?"● LIVE":s||"UNKNOWN"}</span>`;
+  return `<span class="pill ${c}">${s==="Live"?"● LIVE":s==="Unknown"?"Unverified":s||"UNKNOWN"}</span>`;
 }
 
 function oversDec(o){
@@ -976,6 +977,7 @@ function innings(match){
 
 function currentRR(match){
   const st=stateOf(match);
+  if(isResultPending(match))return"Awaiting verification";
   if(st==="Upcoming")return"Pre-match";
   if(st==="Finished")return"Match Finished";
   const row=currentScore(match);
@@ -1061,6 +1063,7 @@ function oversToBalls(oversText) {
 
 function requiredRR(match){
   const st = stateOf(match);
+  if(isResultPending(match))return"Awaiting verification";
   if(st === "Upcoming") return "Pre-match";
   if(st === "Finished") return "Match Finished";
   if(isTest(match)) return testProgress(match);
@@ -1104,11 +1107,12 @@ function requiredRR(match){
   return "Not available";
 }
 function isInningsBreak(match){
-  return String(match?.status || "").toLowerCase().includes("innings break");
+  return stateOf(match)==="Live"&&String(match?.status || "").toLowerCase().includes("innings break");
 }
 
 function recent(match){
   const st=stateOf(match);
+  if(isResultPending(match))return["Awaiting verification","blue"];
 
   if(st==="Finished")return["Match Finished","blue"];
   if(st==="Upcoming")return["Waiting","blue"];
@@ -1125,6 +1129,7 @@ function recent(match){
 
 function phase(match){
   const st=stateOf(match);
+  if(isResultPending(match))return["Result unverified","blue"];
 
   if(st==="Finished")return["Match Finished","purple"];
   if(st==="Upcoming")return["Pre-match","blue"];
@@ -1154,6 +1159,7 @@ function phase(match){
 
 function momentum(match){
   const st=stateOf(match);
+  if(isResultPending(match))return["Result unverified","blue"];
 
   if(st==="Finished")return["Result declared","purple"];
   if(st==="Upcoming")return["Waiting","blue"];
@@ -1233,8 +1239,8 @@ function scoreHTML(match){
       return `<div class="score-row ${cls}"><b>${scoreTeamLabel(t)}</b><span>${row.score}</span><small>${scoreNote}</small></div>`;
     }
 
-    if(stateOf(match)==="Finished"){
-      return `<div class="score-row ${cls}"><b>${scoreTeamLabel(t)}</b><span>Score unavailable</span><small>Completed</small></div>`;
+    if(stateOf(match)==="Finished"||isResultPending(match)){
+      return `<div class="score-row ${cls}"><b>${scoreTeamLabel(t)}</b><span>Score unavailable</span><small>${isResultPending(match)?"Unverified":/no result|abandon|cancel/i.test(match?.status||"")?"No score reported":"Completed"}</small></div>`;
     }
 
     return `<div class="score-row ${cls}"><b>${scoreTeamLabel(t)}</b><span>Innings not started</span><small>Yet to bat</small></div>`;
@@ -1321,7 +1327,7 @@ function stageLabelHtml(m){
 
 
 function renderHero(match){
-const no=getMatchNumber(match),st=stateOf(match),heading=st==="Upcoming"?"PRE-MATCH":st==="Finished"?"FINAL SCORES":"LIVE SCORES";
+const no=getMatchNumber(match),st=stateOf(match),heading=isResultPending(match)?"RESULT UNVERIFIED":st==="Upcoming"?"PRE-MATCH":st==="Finished"?"FINAL SCORES":"LIVE SCORES";
 const testMatch=isTest(match),finishedTest=testMatch&&st==="Finished",testRR=testMatch?currentRR(match):"",testChase=testMatch?testChaseData(match):null;
 const batters=currentBattersText(match);
 const rrLabel=finishedTest?"Result":testMatch?(testRR?"Innings RR (less relevant)":"Target"):"Current RR";
@@ -1334,6 +1340,7 @@ const thirdValue=finishedTest?"Complete":requiredRR(match);
       <div class="eyebrow">${no||"Match"} · ${st||"--"} ${testDayBadge(match)}</div>
       <h1>${womenLabel(match?.name||"No match found")}</h1>
 <div class="hero-main">${womenLabel(displaySituation(match))}</div>
+${match?.verification?`<div class="match-status">${match.verification.status==="verified"?"Result checked: ESPN Cricket":"Result not cross-checked"}</div>`:""}
 ${st==="Finished"&&match?.playerOfMatch?`<div><span class="player-award">Player of the Match: ${match.playerOfMatch}</span></div>`:""}
 
     </div>
@@ -1356,12 +1363,14 @@ function winPredictor(match){
   const teams = Array.isArray(match?.teams) ? match.teams.map(displayTeamShort) : [];
   const scores = Array.isArray(match?.scores) ? match.scores : [];
 
+  if(isResultPending(match)) return ["Unavailable: result unverified", "blue"];
   if(st === "Upcoming") return ["Pre-match", "blue"];
   if(isInningsBreak(match)) return ["Awaiting chase", "blue"];
 
   if(st === "Finished"){
     const status = String(match?.status || "");
-    if(/no result|abandoned|pending/i.test(status)) return ["No result", "blue"];
+    if(/no result|abandon|cancel/i.test(status)) return ["No result", "blue"];
+    if(/\bdrawn?\b/i.test(status)) return ["Draw", "blue"];
     if(/\btie|tied\b/i.test(status)) return ["Tie", "blue"];
     const fullWinner = (match?.teams || []).find(t => status.toUpperCase().includes(String(t).toUpperCase()));
     const winner = fullWinner ? displayTeamShort(fullWinner) : "Result";
@@ -1656,9 +1665,9 @@ async function loadMatches(){
       selectedMatchId=live.id;
     }
 
-    s.textContent=live?"● LIVE":"● CONNECTED";
+    s.textContent=json.stale?"● REFRESHING":live?"● LIVE":"● CONNECTED";
     s.className="status";
-    $("updatedAt").textContent="Updated: "+new Date().toLocaleTimeString();
+    $("updatedAt").textContent="Updated: "+new Date(json.fetchedAt||Date.now()).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"});
 
     renderPage();
   }catch(e){

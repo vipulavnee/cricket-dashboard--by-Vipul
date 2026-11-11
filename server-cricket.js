@@ -9,6 +9,9 @@ const PORT = process.env.PORT || process.env.WOMENS_PORT || 3002;
 const CACHE_TTL_MS = 15000;
 let matchCache = { data: null, fetchedAt: 0 };
 let matchFetchPromise = null;
+const ESPN_RESULT_TTL_MS = 2 * 60 * 1000;
+const espnResultCache = new Map();
+const espnResultPromises = new Map();
 
 app.use(cors());
 app.use(express.json());
@@ -406,9 +409,7 @@ function scheduledFixtureState(fixture, now = Date.now()) {
   if (!Number.isFinite(start)) return "Upcoming";
   if (start > now) return "Upcoming";
 
-  const format = fixtureFormatKey(fixture);
-  const matchHours = format === "odi" ? 9 : format === "test" ? (fixture.scheduledDays || 5) * 24 : 5;
-  return now - start <= matchHours * 60 * 60 * 1000 ? "Live" : "Finished";
+  return "Unknown";
 }
 
 function fixtureStartLabel(fixture) {
@@ -436,13 +437,13 @@ function scheduledFixtureStatus(fixture, state) {
     return fixture.venue ? `Starts ${fixtureStartLabel(fixture)} - ${fixture.venue}` : `Starts ${fixtureStartLabel(fixture)}`;
   }
   if (state === "Live") return "Match in progress - live score pending";
-  return "Result pending update";
+  return "Score/result awaiting verification";
 }
 
 function scheduledFixtureScore(state) {
   if (state === "Upcoming") return "Match not started";
   if (state === "Live") return "Live score pending";
-  return "Result pending update";
+  return "Score/result awaiting verification";
 }
 
 function scheduleFixtureToMatch(fixture, category) {
@@ -452,6 +453,7 @@ function scheduleFixtureToMatch(fixture, category) {
     name: `${fixture.teams[0]} vs ${fixture.teams[1]}`,
     category,
     state,
+    resultPending: state === "Unknown",
     status: scheduledFixtureStatus(fixture, state),
     source: state === "Upcoming" ? "Local schedule copy" : "Local schedule pending result",
     score: scheduledFixtureScore(state),
@@ -785,30 +787,9 @@ function calculateRR(scoreText, oversText) {
   return (runs / overs).toFixed(2);
 }
 
-function inferCompletedResult(teams, scores) {
-  const rows = (teams || []).map(team => {
-    const short = getTeamShort(team);
-    const score = (scores || []).find(row => clean(row.team).toUpperCase() === short);
-    const runs = parseInt(String(score?.score || "").match(/\d+/)?.[0] || "NaN", 10);
-    const wickets = parseInt(String(score?.score || "").match(/\/(\d+)/)?.[1] || "0", 10);
-    return { team, score, runs, wickets, overs: oversToDecimal(score?.overs) };
-  }).filter(row => Number.isFinite(row.runs));
-
-  if (rows.length < 2) return "Match complete";
-  if (rows[0].runs === rows[1].runs) return "Match tied";
-
-  const winner = rows[0].runs > rows[1].runs ? rows[0] : rows[1];
-  const loser = winner === rows[0] ? rows[1] : rows[0];
-  const likelyChase = Number.isFinite(winner.overs) && winner.overs < 20 &&
-    Number.isFinite(loser.overs) && loser.overs >= 20;
-
-  return likelyChase
-    ? `${winner.team} won by ${Math.max(10 - winner.wickets, 0)} wickets`
-    : `${winner.team} won by ${winner.runs - loser.runs} ${winner.runs - loser.runs === 1 ? "run" : "runs"}`;
-}
-
 function extractOwnResult(text, teams) {
   const source = clean(text);
+  if (/^(?:match\s+)?(?:no result|abandon|cancel|tied|drawn)/i.test(source)) return source;
   const shorts = (teams || []).map(getTeamShort).filter(Boolean);
   const escapedShorts = shorts.map(short => short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (
@@ -917,6 +898,176 @@ function extractJsonObjectAfter(source, marker, fromIndex = 0) {
     }
   }
   return null;
+}
+
+function resultSignature(status, teams = []) {
+  const text = clean(status).toLowerCase();
+  if (/^(?:match\s+)?(?:no result\b|abandon(?:ed)?\b|cancel(?:led|ed)\b)/.test(text)) return "no-result";
+  if (/^(?:match\s+)?drawn?\b/.test(text)) return "draw";
+  if (/^(?:match\s+)?tie(?:d)?\b/.test(text)) return "tie";
+  const winners = teams.filter(team => text.includes(`${team.toLowerCase()} won`));
+  const winner = winners.length === 1 && text.startsWith(`${winners[0].toLowerCase()} won`) ? winners[0] : null;
+  const margin = text.match(/won by (\d+) (run|wkt|wicket)/);
+  return winner ? `winner:${winner}:${margin?.[1] || ""}:${margin ? /wkt|wicket/.test(margin[2]) ? "wickets" : "runs" : ""}` : "";
+}
+
+function cricinfoMatchId(match) {
+  return String(match?.espnMatchId || "")
+    || String(match?.url || "").match(/-(\d+)\/(?:full-scorecard|live-cricket-score)(?:[?#]|$)/)?.[1]
+    || String(match?.url || "").match(/\/cricket\/series\/[^/]+\/(?:game|scorecard)\/(\d+)\//)?.[1] || "";
+}
+
+function espnVerificationMonths(now = Date.now()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).formatToParts(new Date(now));
+  const year = Number(parts.find(part => part.type === "year").value);
+  const month = Number(parts.find(part => part.type === "month").value);
+  const previous = new Date(Date.UTC(year, month - 2, 1));
+  return [`${year}${String(month).padStart(2, "0")}`, `${previous.getUTCFullYear()}${String(previous.getUTCMonth() + 1).padStart(2, "0")}`];
+}
+
+const ESPN_TEAM_ALIASES = {
+  "IND Women": "India Women", "ENG Women": "England Women", "AUS Women": "Australia Women",
+  "SA Women": "South Africa Women", "NZ Women": "New Zealand Women", "SL Women": "Sri Lanka Women",
+  "WI Women": "West Indies Women", "BAN Women": "Bangladesh Women", "PAK Women": "Pakistan Women", "ZIM Women": "Zimbabwe Women"
+};
+
+// ESPN publishes Cricinfo match IDs in this state; navigation and unrelated games are never result evidence.
+function parseEspnResults(html, config, checkedAt = Date.now()) {
+  const state = extractJsonObjectAfter(String(html), "window.__INITIAL_STATE__");
+  const board = state?.scoreboard;
+  if (!Array.isArray(board?.leagues) || !String(board.meta?.canonical || "").startsWith(`/cricket/scores/team/${config.teamId}/`)) {
+    throw new Error("ESPN did not return the requested team's structured scoreboard");
+  }
+  const knownFixtures = [...INDIA_FUTURE_FIXTURES, ...INDIA_RESULT_FIXTURES, ...INDIA_WOMEN_FUTURE_FIXTURES, ...INDIA_WOMEN_RESULT_FIXTURES];
+  const matches = [];
+  for (const league of board.leagues) {
+    for (const event of league.events || []) {
+      if (event.gameState !== "final" || !/^\d+$/.test(String(event.gameId))) continue;
+      const start = Date.parse(event.date);
+      if (!Number.isFinite(start) || start > checkedAt) continue;
+      const order = event.teams?.teamsOrder || ["home", "away"];
+      if (order.length !== 2 || new Set(order).size !== 2 || order.some(key => !["home", "away"].includes(key))) continue;
+      const rows = order.map(key => event.teams[key]);
+      if (!rows.every(Boolean) || !rows.some(team => String(team.id) === config.teamId)) continue;
+      const teams = rows.map(team => ESPN_TEAM_ALIASES[clean(team.name)] || clean(team.name));
+      if (!teams.includes(config.teamName) || teams.some(team => !Object.values(CRICKET_TEAMS).includes(team))) continue;
+      const fixture = knownFixtures.find(match => cricinfoMatchId(match) === String(event.gameId));
+      if (fixture && [...fixture.teams].sort().join("|") !== [...teams].sort().join("|")) continue;
+      const format = fixtureFormatKey(fixture || { matchNo: event.info, name: league.name, url: event.gameUrl });
+      if (format === "match" || !isInternationalMatch({ matchNo: event.info, url: event.gameUrl })) continue;
+      let status = clean(event.note || event.statusText);
+      for (const [alias, name] of Object.entries(ESPN_TEAM_ALIASES)) {
+        if (status.startsWith(`${alias} `)) status = `${name}${status.slice(alias.length)}`;
+      }
+      if (!resultSignature(status, teams)) continue;
+      let url;
+      try { url = new URL(event.gameUrl || "", "https://www.espn.com"); }
+      catch { continue; }
+      if (url.hostname !== "www.espn.com" || !url.pathname.includes(`/game/${event.gameId}/`)) continue;
+      const scores = rows.map((team, index) => ({
+        team: getTeamShort(teams[index]), score: clean(team.runDetails),
+        overs: clean(team.overDetails).match(/\(?(\d+(?:\.\d)?)\s*(?:\/\d+)?\s*ov/)?.[1] || ""
+      })).filter(row => /^\d+(?:\/\d+)?d?(?:\s*&\s*\d+(?:\/\d+)?d?)*$/.test(row.score));
+      matches.push({
+        id: `espn-result-${event.gameId}`, espnMatchId: String(event.gameId),
+        name: getMatchName(teams), teams, category: config.category,
+        matchNo: fixture?.matchNo || clean(event.info).split(",")[0],
+        matchFormat: format === "test" ? "TEST" : format === "odi" ? "ODI" : "T20I",
+        startISO: new Date(start).toISOString(), state: "Finished", status, scores,
+        score: scores.map(row => `${row.team} ${row.score}${row.overs ? ` (${row.overs} ov)` : ""}`).join(" | ") || status,
+        url: url.href, source: "ESPN Cricket", resultPending: false,
+        verifiedAt: new Date(checkedAt).toISOString(), timeTBA: false,
+        venue: fixture?.venue || clean(event.info).match(/\bat\s+(.+?),\s+[A-Z][a-z]{2}\s+\d/)?.[1] || "",
+        ...(fixture?.scheduledDays ? { scheduledDays: fixture.scheduledDays } : {}),
+        liveDetails: {}, rawText: status,
+        verification: { status: "verified", provider: "ESPN Cricket", checkedAt: new Date(checkedAt).toISOString(), url: url.href }
+      });
+    }
+  }
+  return matches;
+}
+
+async function fetchEspnResultsPage(url) {
+  const response = await axios.get(url, { timeout: 10000, headers: {
+    "User-Agent": "Mozilla/5.0", Accept: "text/html", "Cache-Control": "no-cache"
+  } });
+  return response.data;
+}
+
+async function getEspnIndiaResults() {
+  const configs = [
+    { teamId: "6", teamName: "India", slug: "india", category: INDIA_CATEGORY },
+    { teamId: "1812", teamName: "India Women", slug: "india-women", category: INDIA_WOMEN_CATEGORY }
+  ];
+  const entries = await Promise.all(configs.flatMap(config => {
+    const fixtures = config.teamId === "6" ? [...INDIA_FUTURE_FIXTURES, ...INDIA_RESULT_FIXTURES] : [...INDIA_WOMEN_FUTURE_FIXTURES, ...INDIA_WOMEN_RESULT_FIXTURES];
+    const latest = fixtures.filter(match => Date.parse(match.startISO) <= Date.now()).sort((a,b) => Date.parse(b.startISO)-Date.parse(a.startISO))[0];
+    const months = [...new Set([...espnVerificationMonths(), ...(latest ? [espnVerificationMonths(Date.parse(latest.startISO))[0]] : [])])];
+    return months.map(async month => {
+      const url = `https://www.espn.com/cricket/scores/team/${config.teamId}/${config.slug}?date=${month}`;
+      const previous = espnResultCache.get(url);
+      const ttl = previous?.status === "available" ? ESPN_RESULT_TTL_MS : 30000;
+      if (previous && Date.now() - previous.attemptedAt < ttl) return previous;
+      if (!espnResultPromises.has(url)) {
+        const promise = (async () => {
+          let entry;
+          try {
+            const html = await fetchEspnResultsPage(url);
+            const checkedAt = Date.now();
+            entry = { url, teamId: config.teamId, status: "available", attemptedAt: checkedAt,
+              checkedAt: new Date(checkedAt).toISOString(), matches: parseEspnResults(html, config, checkedAt) };
+          } catch {
+            entry = { url, teamId: config.teamId, status: "unavailable", attemptedAt: Date.now(),
+              checkedAt: previous?.checkedAt || null, matches: previous?.matches || [] };
+          }
+          espnResultCache.set(url, entry);
+          return entry;
+        })().finally(() => espnResultPromises.delete(url));
+        espnResultPromises.set(url, promise);
+      }
+      return espnResultPromises.get(url);
+    });
+  }));
+  const confirmed = new Map();
+  for (const entry of espnResultCache.values()) {
+    for (const match of entry.matches) {
+      const key = `${match.category}|${match.espnMatchId}`;
+      if (!confirmed.has(key) || confirmed.get(key).verifiedAt < match.verifiedAt) confirmed.set(key, match);
+    }
+  }
+  return { matches: [...confirmed.values()], checks: entries.map(({ matches, ...entry }) => entry) };
+}
+
+function matchesEspnIdentity(match, fact) {
+  if (match.category !== fact.category || fixtureFormatKey(match) !== fixtureFormatKey(fact)) return false;
+  if ([...(match.teams || [])].sort().join("|") !== [...fact.teams].sort().join("|")) return false;
+  const id = cricinfoMatchId(match);
+  if (id && id !== fact.espnMatchId) return false;
+  const date = Date.parse(match.startISO || "");
+  return Number.isFinite(date) && (id ? Math.abs(date - Date.parse(fact.startISO)) < 86400000 : match.startISO.slice(0, 10) === fact.startISO.slice(0, 10));
+}
+
+function crossCheckEspnResults(matches, verification) {
+  const checked = matches.map(match => {
+    if (![INDIA_CATEGORY, INDIA_WOMEN_CATEGORY].includes(match.category) || !["Finished", "Unknown"].includes(match.state)) return match;
+    const teamId = match.category === INDIA_CATEGORY ? "6" : "1812";
+    const check = verification.checks.find(entry => entry.teamId === teamId && entry.url.endsWith(`date=${String(match.startISO || "").slice(0, 7).replace("-", "")}`));
+    return { ...match, verification: { provider: "ESPN Cricket", status: check?.status === "available" ? "not-covered" : "unavailable", checkedAt: check?.checkedAt || null } };
+  });
+  for (const fact of verification.matches) {
+    const original = matches.find(match => matchesEspnIdentity(match, fact));
+    const idCollision = matches.some(match => cricinfoMatchId(match) === fact.espnMatchId && !matchesEspnIdentity(match, fact));
+    if (!original && idCollision) continue;
+    const originalOutcome = original && resultSignature(original.status, original.teams);
+    checked.push({
+      ...original, ...fact, id: original?.id || fact.id,
+      playerOfMatch: resultSignature(fact.status, fact.teams).startsWith("winner:") ? original?.playerOfMatch || "" : "",
+      liveDetails: { venue: fact.venue || original?.liveDetails?.venue || "" },
+      verification: { ...fact.verification, previousStatus: original?.status || "",
+        agreement: originalOutcome ? originalOutcome === resultSignature(fact.status, fact.teams) : null }
+    });
+  }
+  return checked;
 }
 
 function extractEmbeddedMatchData(html, url) {
@@ -1109,6 +1260,7 @@ function classifyState(status) {
     text.includes("completed") ||
     text.includes("no result") ||
     text.includes("abandoned")
+    || /\b(?:tied|tie|cancelled|canceled)\b/.test(text)
   ) {
     return "Finished";
   }
@@ -1638,6 +1790,7 @@ async function scrapeWomensT20WorldCupBase() {
 }
 
 async function scrapeWomensT20WorldCup() {
+  const verificationPromise = getEspnIndiaResults().catch(() => ({ matches: [], checks: [] }));
   const baseMatches = await scrapeWomensT20WorldCupBase();
   const categories = [INDIA_CATEGORY, ENG_NZ_CATEGORY, INDIA_WOMEN_CATEGORY, WOMENS_CATEGORY];
   const isEnglandNewZealandItem = item => {
@@ -1711,13 +1864,15 @@ async function scrapeWomensT20WorldCup() {
 
     let finalScores = detail.scores;
 
-    if (state === "Finished" && finalScores.length < item.teams.length) {
+    if (state === "Finished" && !/no result|abandon|cancel/i.test(status) && finalScores.length < item.teams.length) {
       const scorecardScores = await fetchFinishedScorecardScores(item.url, item.teams);
       finalScores = chooseBestScores([...finalScores, ...scorecardScores]);
     }
 
-    if (state === "Finished" && !/(?:won|tied|draw|no result|abandoned)/i.test(status)) {
-      status = inferCompletedResult(item.teams, finalScores);
+    const resultPending = state === "Finished" && !resultSignature(status, item.teams);
+    if (resultPending) {
+      state = "Unknown";
+      status = "Result awaiting verification";
     }
 
     if (state === "Live" && item.category === WOMENS_CATEGORY) {
@@ -1754,6 +1909,7 @@ async function scrapeWomensT20WorldCup() {
       teams: item.teams,
       category: item.category,
       state,
+      resultPending,
       status,
       startISO,
       endISO: detail.endISO || "",
@@ -1844,8 +2000,10 @@ async function scrapeWomensT20WorldCup() {
       .find(fixture => hasSameScheduledMatch([match], fixture, INDIA_WOMEN_CATEGORY));
     return fixture ? { ...match, matchNo: fixture.matchNo, scheduledDays: fixture.scheduledDays } : match;
   };
-  return dedupeDashboardMatches([...matches, ...scheduledIndiaMatches, ...resultIndiaMatches, ...scheduledTestMatches, ...resultTestMatches, ...indiaTestsInWtc, ...wtcTestsInIndia, ...scheduledWomensMatches, ...resultWomensMatches,
-    ...scheduledIndiaWomenMatches, ...resultIndiaWomenMatches, ...worldCupInIndiaWomen].map(enrichIndiaWomenMatch)).sort((a, b) => {
+  const verification = await verificationPromise;
+  const combined = [...matches, ...scheduledIndiaMatches, ...resultIndiaMatches, ...scheduledTestMatches, ...resultTestMatches, ...indiaTestsInWtc, ...wtcTestsInIndia, ...scheduledWomensMatches, ...resultWomensMatches,
+    ...scheduledIndiaWomenMatches, ...resultIndiaWomenMatches, ...worldCupInIndiaWomen].map(enrichIndiaWomenMatch);
+  return dedupeDashboardMatches(crossCheckEspnResults(combined, verification)).sort((a, b) => {
     const rank = { Live: 1, Upcoming: 2, Finished: 3, Unknown: 4 };
     return (rank[a.state] || 9) - (rank[b.state] || 9);
   });
@@ -1879,7 +2037,8 @@ function dedupeDashboardMatches(list) {
     const isVerified = /local verified result/i.test(source) ? 1 : 0;
     const isPending = /local schedule pending result/i.test(source) ? 1 : 0;
     const isLocal = /local/i.test(source) ? 1 : 0;
-    return (stateRank[match?.state] || 0) * 1000 + isVerified * 200 + hasStart * 100 + hasScore * 20 + isLocal - isPending * 50;
+    const checkedResult = match?.verification?.status === "verified" ? 10000 : 0;
+    return checkedResult + (stateRank[match?.state] || 0) * 1000 + isVerified * 200 + hasStart * 100 + hasScore * 20 + isLocal - isPending * 50;
   };
 
   for (const match of list) {
@@ -1931,11 +2090,13 @@ async function sendCricketDashboardMatches(res) {
 
     res.json({
       status: "success",
-      fetchedAt: new Date().toISOString(),
+      fetchedAt: new Date(matchCache.fetchedAt).toISOString(),
+      servedAt: new Date().toISOString(),
       cached,
       stale: Boolean(stale),
       data,
       meta: {
+        resultVerification: [...espnResultCache.values()].map(({ matches, ...entry }) => entry),
         total: data.length,
         womensT20WorldCup: data.length,
         live: data.filter(match => match.state === "Live").length,

@@ -6,7 +6,8 @@
   "main": "server-cricket.js",
   "scripts": {
     "start": "node server-cricket.js",
-    "check": "node --check server-cricket.js"
+    "check": "node --check server-cricket.js",
+    "test": "node tests/cricket-match-isolation.test.js && node tests/cricket-result-verification.test.js"
   },
   "engines": {
     "node": ">=20"
