@@ -1,6 +1,6 @@
 {
   "source": "https://www.cricinfo.com/series/icc-world-test-championship-2025-2027-1472510/match-schedule-fixtures-and-results",
-  "verifiedAt": "2026-10-03",
+  "verifiedAt": "2026-12-13",
   "resultColumns": ["matchNo", "team1", "team2", "startDate", "endDate", "venue", "score1", "score2", "status", "scorecardPath"],
   "fixtureColumns": ["matchNo", "team1", "team2", "startISO", "endDate", "venue", "matchPath"],
   "results": [
@@ -43,18 +43,18 @@
     ["2nd Test","Bangladesh","Australia","2026-08-22","2026-08-23","Mackay","64 & 95","210","Australia won by an innings and 51 runs","bangladesh-in-australia-2026-1527258/australia-vs-bangladesh-2nd-test-1527274/full-scorecard"],
     ["2nd Test","India","Sri Lanka","2026-08-23","2026-08-27","Colombo (SSC)","503/9d","290 & 429/9d","Match drawn","india-in-sri-lanka-2026-1543999/sri-lanka-vs-india-2nd-test-1544002/full-scorecard"],
     ["2nd Test","England","Pakistan","2026-08-27","2026-08-30","Lord's","290 & 208","110 & 194","England won by 194 runs","pakistan-tour-in-england-2026-1496563/england-vs-pakistan-2nd-test-1496583/full-scorecard"],
-    ["3rd Test","Pakistan","England","2026-09-09","2026-09-12","Birmingham","133 & 449","453 & 130/2","England won by 8 wickets","pakistan-tour-in-england-2026-1496563/england-vs-pakistan-3rd-test-1496584/full-scorecard"]
+    ["3rd Test","Pakistan","England","2026-09-09","2026-09-12","Birmingham","133 & 449","453 & 130/2","England won by 8 wickets","pakistan-tour-in-england-2026-1496563/england-vs-pakistan-3rd-test-1496584/full-scorecard"],
+    ["1st Test","South Africa","Australia","2026-10-09","2026-10-13","Durban","284 & 206","390 & 314/6d","Australia won by 214 runs","australia-in-south-africa-2026-27-1525634/south-africa-vs-australia-1st-test-1525659/full-scorecard"],
+    ["2nd Test","South Africa","Australia","2026-10-18","2026-10-22","Gqeberha","425/9d","99 & 295","South Africa won by an innings and 31 runs","australia-in-south-africa-2026-27-1525634/south-africa-vs-australia-2nd-test-1525660/full-scorecard"],
+    ["3rd Test","South Africa","Australia","2026-10-27","2026-10-31","Cape Town","329 & 387","429 & 111","South Africa won by 176 runs","australia-in-south-africa-2026-27-1525634/south-africa-vs-australia-3rd-test-1525661/full-scorecard"],
+    ["1st Test","Pakistan","Sri Lanka","2026-11-09","2026-11-13","Rawalpindi","434/9d & 284/8","446","Match drawn","sri-lanka-in-pakistan-2026-27-1550703/pakistan-vs-sri-lanka-1st-test-1550711/full-scorecard"],
+    ["1st Test","South Africa","Bangladesh","2026-11-15","2026-11-19","Johannesburg","557 & 12/1","400 & 168","South Africa won by 9 wickets","bangladesh-in-south-africa-2026-27-1525637/south-africa-vs-bangladesh-1st-test-1525662/full-scorecard"],
+    ["2nd Test","Pakistan","Sri Lanka","2026-11-17","2026-11-20","Rawalpindi","325 & 90/2","98 & 316","Pakistan won by 8 wickets","sri-lanka-in-pakistan-2026-27-1550703/pakistan-vs-sri-lanka-2nd-test-1550712/full-scorecard"],
+    ["1st Test","New Zealand","India","2026-11-18","2026-11-23","Wellington","368 & 239/5","720/9d","Match drawn","india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-1st-test-1539442/full-scorecard"],
+    ["2nd Test","South Africa","Bangladesh","2026-11-23","2026-11-25","Centurion","494/7d","91 & 184","South Africa won by an innings and 219 runs","bangladesh-in-south-africa-2026-27-1525637/south-africa-vs-bangladesh-2nd-test-1525663/full-scorecard"],
+    ["2nd Test","New Zealand","India","2026-11-26","2026-12-01","Christchurch","356 & 307/5d","246 & 150/1","Match drawn","india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-2nd-test-1539443/full-scorecard"]
   ],
   "fixtures": [
-    ["1st Test","South Africa","Australia","2026-10-09T07:30:00.000Z","2026-10-13","Durban","australia-in-south-africa-2026-27-1525634/south-africa-vs-australia-1st-test-1525659/live-cricket-score"],
-    ["2nd Test","South Africa","Australia","2026-10-18T08:00:00.000Z","2026-10-22","Gqeberha","australia-in-south-africa-2026-27-1525634/south-africa-vs-australia-2nd-test-1525660/live-cricket-score"],
-    ["3rd Test","South Africa","Australia","2026-10-27T08:30:00.000Z","2026-10-31","Cape Town","australia-in-south-africa-2026-27-1525634/south-africa-vs-australia-3rd-test-1525661/live-cricket-score"],
-    ["1st Test","Pakistan","Sri Lanka","2026-11-09T04:30:00.000Z","2026-11-13","Rawalpindi","sri-lanka-in-pakistan-2026-27-1550703/pakistan-vs-sri-lanka-1st-test-1550711/live-cricket-score"],
-    ["1st Test","South Africa","Bangladesh","2026-11-15T08:00:00.000Z","2026-11-19","Johannesburg","bangladesh-in-south-africa-2026-27-1525637/south-africa-vs-bangladesh-1st-test-1525662/live-cricket-score"],
-    ["2nd Test","Pakistan","Sri Lanka","2026-11-17T04:30:00.000Z","2026-11-21","Lahore","sri-lanka-in-pakistan-2026-27-1550703/pakistan-vs-sri-lanka-2nd-test-1550712/live-cricket-score"],
-    ["1st Test","New Zealand","India","2026-11-18T22:00:00.000Z","2026-11-23","Wellington","india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-1st-test-1539442/live-cricket-score"],
-    ["2nd Test","South Africa","Bangladesh","2026-11-23T08:00:00.000Z","2026-11-27","Centurion","bangladesh-in-south-africa-2026-27-1525637/south-africa-vs-bangladesh-2nd-test-1525663/live-cricket-score"],
-    ["2nd Test","New Zealand","India","2026-11-26T22:00:00.000Z","2026-12-01","Christchurch","india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-2nd-test-1539443/live-cricket-score"],
     ["1st Test","Australia","New Zealand","2026-12-09T02:20:00.000Z","2026-12-13","Perth","new-zealand-in-australia-2026-27-1528680/australia-vs-new-zealand-1st-test-1528711/live-cricket-score"],
     ["2nd Test","Australia","New Zealand","2026-12-17T00:30:00.000Z","2026-12-21","Adelaide","new-zealand-in-australia-2026-27-1528680/australia-vs-new-zealand-2nd-test-1528712/live-cricket-score"],
     ["1st Test","South Africa","England","2026-12-17T08:00:00.000Z","2026-12-21","Johannesburg","england-in-south-africa-2026-27-1525641/south-africa-vs-england-1st-test-1525671/live-cricket-score"],
