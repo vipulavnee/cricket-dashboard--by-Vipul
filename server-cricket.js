@@ -82,8 +82,6 @@ const INDIA_FUTURE_FIXTURES = [
   { id: "espn-nz-ind-2026-odi-3", matchNo: "3rd ODI", teams: ["New Zealand", "India"], startISO: "2026-11-10T02:00:00.000Z", venue: "Hamilton", url: "https://www.espncricinfo.com/series/india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-3rd-odi-1539439/live-cricket-score" },
   { id: "espn-nz-ind-2026-odi-4", matchNo: "4th ODI", teams: ["New Zealand", "India"], startISO: "2026-11-13T02:00:00.000Z", venue: "Mount Maunganui", url: "https://www.espncricinfo.com/series/india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-4th-odi-1539440/live-cricket-score" },
   { id: "espn-nz-ind-2026-odi-5", matchNo: "5th ODI", teams: ["New Zealand", "India"], startISO: "2026-11-15T02:00:00.000Z", venue: "Mount Maunganui", url: "https://www.espncricinfo.com/series/india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-5th-odi-1539441/live-cricket-score" },
-  { id: "espn-nz-ind-2026-test-1", matchNo: "1st Test", teams: ["New Zealand", "India"], startISO: "2026-11-18T22:00:00.000Z", venue: "Wellington", url: "https://www.espncricinfo.com/series/india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-1st-test-1539442/live-cricket-score" },
-  { id: "espn-nz-ind-2026-test-2", matchNo: "2nd Test", teams: ["New Zealand", "India"], startISO: "2026-11-26T22:00:00.000Z", venue: "Christchurch", url: "https://www.espncricinfo.com/series/india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-2nd-test-1539443/live-cricket-score" },
 
   // Sri Lanka tour of India, 2026-27
   { id: "espn-ind-sl-2026-odi-1", matchNo: "1st ODI", teams: ["India", "Sri Lanka"], startISO: "2026-12-13T08:30:00.000Z", venue: "Delhi", url: "https://www.espncricinfo.com/series/sri-lanka-in-india-2026-27-1529220/india-vs-sri-lanka-1st-odi-1529235/live-cricket-score" },
@@ -313,6 +311,40 @@ const INDIA_RESULT_FIXTURES = [
     scores: [
       { team: "IND", score: "503/9d", overs: "" },
       { team: "SL", score: "290 & 429/9d", overs: "" }
+    ],
+    playerOfMatch: ""
+  },
+  {
+    id: "nz-ind-2026-test-1-result",
+    matchNo: "1st Test",
+    teams: ["New Zealand", "India"],
+    startISO: "2026-11-18T22:00:00.000Z",
+    endISO: "2026-11-23T05:00:00.000Z",
+    venue: "Wellington",
+    url: "https://www.espncricinfo.com/series/india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-1st-test-1539442/full-scorecard",
+    state: "Finished",
+    status: "Match drawn",
+    score: "NZ 368 & 239/5 | IND 720/9d",
+    scores: [
+      { team: "NZ", score: "368 & 239/5", overs: "" },
+      { team: "IND", score: "720/9d", overs: "" }
+    ],
+    playerOfMatch: ""
+  },
+  {
+    id: "nz-ind-2026-test-2-result",
+    matchNo: "2nd Test",
+    teams: ["New Zealand", "India"],
+    startISO: "2026-11-26T22:00:00.000Z",
+    endISO: "2026-12-01T05:00:00.000Z",
+    venue: "Christchurch",
+    url: "https://www.espncricinfo.com/series/india-in-new-zealand-2026-27-1539421/new-zealand-vs-india-2nd-test-1539443/full-scorecard",
+    state: "Finished",
+    status: "Match drawn",
+    score: "NZ 356 & 307/5d | IND 246 & 150/1",
+    scores: [
+      { team: "NZ", score: "356 & 307/5d", overs: "" },
+      { team: "IND", score: "246 & 150/1", overs: "" }
     ],
     playerOfMatch: ""
   },
@@ -1113,20 +1145,34 @@ function structuredLimitedOversScores(embedded) {
   });
 }
 
+// Cricbuzz ships two shapes for these team objects: {teamId, teamSName} on the scorecard
+// payload and {id, name} on the squad-style one. Read whichever is present, or the short name
+// comes out undefined and the score line renders as "undefined 82/1 (13 ov)".
+function structuredTeamShort(team) {
+  return team?.teamSName || team?.teamShortName || getTeamShort(team?.teamName || team?.name || "");
+}
+
+function structuredTeamId(team) {
+  return team?.teamId ?? team?.id;
+}
+
 function structuredTestScores(embedded) {
   const { matchInfo, matchScore } = embedded;
   return [
-    [matchInfo.team1, matchScore.team1Score],
-    [matchInfo.team2, matchScore.team2Score]
+    [matchInfo?.team1, matchScore?.team1Score],
+    [matchInfo?.team2, matchScore?.team2Score]
   ].map(([team, score]) => {
     const innings = [score?.inngs1, score?.inngs2].filter(Boolean);
     if (!innings.length) return null;
+    const shortName = structuredTeamShort(team);
+    if (!shortName) return null;
     const parts = innings.map(item => `${item.runs}${item.wickets < 10 ? `/${item.wickets || 0}` : ""}`);
     const latest = innings[innings.length - 1];
-    const isCurrent = team.teamId === matchInfo.currBatTeamId;
+    const teamId = structuredTeamId(team);
+    const isCurrent = teamId !== undefined && teamId === matchInfo?.currBatTeamId;
     const normalizedOvers = normalizeOversText(latest.overs);
     return {
-      team: team.teamSName,
+      team: shortName,
       score: parts.join(" & "),
       overs: isCurrent ? normalizedOvers : "",
       rr: isCurrent ? calculateRR(String(latest.runs), normalizedOvers) : "",
