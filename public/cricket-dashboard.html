@@ -1384,6 +1384,33 @@ ${st==="Finished"&&match?.playerOfMatch?`<div><span class="player-award">Player 
 }
 
 
+// Cricbuzz publishes its own win probability in the live text. In a Test it is a three-way split
+// that includes the draw, which our heuristic models badly: at Johannesburg it had South Africa at
+// 29% needing 391, against Cricbuzz's 1%. Shapes seen in the feed:
+//   "Win Probability RSA 1 % DRAW 1 % ENG 98 %"   Tests
+//   "Win Probability RSAW 1 % INDW 99 %"          limited overs (parsed, but only Tests use this)
+// Returns null unless the figures add up to a real reading, so a placeholder of zeros before their
+// model has data, or a half-written block, falls back to our own predictor rather than showing 0%.
+function cricbuzzWinProbability(match){
+  const raw=String(match?.rawText||"").replace(/\s+/g," ");
+  const block=raw.match(/Win Probability\s+([A-Z][A-Z0-9-]{1,5})\s+(\d+(?:\.\d+)?)\s*%\s*(?:DRAW\s+(\d+(?:\.\d+)?)\s*%\s*)?([A-Z][A-Z0-9-]{1,5})\s+(\d+(?:\.\d+)?)\s*%/);
+  if(!block)return null;
+  const [,codeA,rawA,rawDraw,codeB,rawB]=block;
+  if(codeA==="DRAW"||codeB==="DRAW"||codeA===codeB)return null;
+  const pctA=Number(rawA),pctB=Number(rawB),draw=rawDraw===undefined?0:Number(rawDraw);
+  if(![pctA,pctB,draw].every(Number.isFinite))return null;
+  const total=pctA+pctB+draw;
+  if(total<=0)return null;
+  if(total<95||total>105)return null;
+  const resolve=code=>{
+    const full=(Array.isArray(match?.teams)?match.teams:[]).find(name=>String(teamShort(name)).toUpperCase()===code);
+    return full?displayTeamShort(full):code;
+  };
+  const a={team:resolve(codeA),pct:pctA},b={team:resolve(codeB),pct:pctB};
+  if(a.team===b.team)return null;
+  return {a,b,draw,hasDraw:rawDraw!==undefined};
+}
+
 function winPredictor(match){
   const st = stateOf(match);
   const teams = Array.isArray(match?.teams) ? match.teams.map(displayTeamShort) : [];
@@ -1404,6 +1431,20 @@ function winPredictor(match){
   }
 
   if(isTest(match)){
+    // Tests only, and only when Cricbuzz's own figures are there and non-zero. It also covers the
+    // first three innings, where our model has nothing to say but theirs does.
+    const published=cricbuzzWinProbability(match);
+    if(published){
+      const parts=[`${published.a.team} ${published.a.pct}%`,`${published.b.team} ${published.b.pct}%`];
+      if(published.hasDraw)parts.push(`Draw ${published.draw}%`);
+      const battingRow=currentScore(match);
+      const batting=battingRow?.team?displayTeamShort(battingRow.team):"";
+      const leader=published.a.pct>=published.b.pct?published.a:published.b;
+      const drawLeads=published.hasDraw&&published.draw>Math.max(published.a.pct,published.b.pct);
+      const tone=drawLeads?"blue":(batting&&leader.team===batting?"pink":"blue-team");
+      return [parts.join(" · "), tone];
+    }
+
     const chase=testChaseData(match);
     if(!chase)return ["Available in the 4th innings", "blue"];
 
