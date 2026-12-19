@@ -1202,12 +1202,20 @@ function momentum(match){
 
 // Both predictor models format their verdict as "BAT x% · BOWL y%", batting side first.
 // Returns null for the non-numeric verdicts ("Building...", "Not enough data", Test draws).
+// Locate the batting side's share by team name rather than by position: reading nums[0]
+// blindly inverted the verdict on any branch that happens to name the bowling side first.
 function predictorSplit(match){
   const [text]=winPredictor(match);
   if(/draw/i.test(text))return null;
   const nums=String(text).match(/(\d+(?:\.\d+)?)%/g);
   if(!nums||nums.length!==2)return null;
-  const battingPct=parseFloat(nums[0]);
+  const scores=Array.isArray(match?.scores)?match.scores:[];
+  const batting=scores.length<2?scores[0]:(currentScore(match)||scores[1]);
+  const battingShort=batting?.team?displayTeamShort(batting.team):"";
+  const named=battingShort
+    ?String(text).split("·").map(part=>part.trim()).find(part=>part.startsWith(`${battingShort} `))
+    :"";
+  const battingPct=parseFloat(String(named||nums[0]).match(/(\d+(?:\.\d+)?)%/)[1]);
   return Number.isFinite(battingPct)?{battingPct}:null;
 }
 
@@ -1499,8 +1507,11 @@ function winPredictor(match){
     return [`${chaseTeam} 100% · ${defendTeam} 0%`, "pink"];
   }
 
+  // Batting side first, like every other verdict here: momentum() reads this string back, and
+  // naming the defending side first made it report "Batting Side" for a chase that had just
+  // been bowled out.
   if(ballsLeft <= 0 || wicketsLeft <= 0){
-    return [`${defendTeam} 100% · ${chaseTeam} 0%`, "blue-team"];
+    return [`${chaseTeam} 0% · ${defendTeam} 100%`, "blue-team"];
   }
 
   const crr = chaseOvers > 0 ? chaseRuns / chaseOvers : 0;
