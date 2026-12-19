@@ -89,6 +89,9 @@ h1{font-size:42px;line-height:1;margin:10px 0;font-weight:950;letter-spacing:-.0
 .filter{border:1px solid #1d4ed8;background:#071226;color:white;border-radius:10px;padding:8px 12px;font-weight:950;cursor:pointer;white-space:nowrap;flex:0 0 auto;opacity:.82}
 .filter.active{background:linear-gradient(135deg,#1d4ed8,#00a6ff);border-color:#00ff85;color:white;box-shadow:0 0 0 2px #00ff8588,0 0 16px #00ff8588;opacity:1;transform:translateY(-1px)}
 .active-filter-label{display:inline-flex;align-items:center;width:max-content;margin:0 0 5px;padding:2px 8px;border:1px solid #00ff8588;border-radius:999px;background:#00ff8518;color:#00ff85;font-size:12px;font-weight:950}
+/* Its own row: sharing the filter bar squeezed the filter strip to ~56px on a 375px screen. */
+.pinned-bar{display:flex;margin-bottom:8px}
+.filter.pinned-note{border-color:var(--cyan);background:#0b2a4a;color:var(--cyan);opacity:1;font-size:12px;padding:5px 10px}
 .match-list{border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .match-row{justify-content:space-between;gap:14px;padding:10px 12px;border-bottom:1px solid var(--line);background:#03101d;cursor:pointer}
 .match-row:hover{background:#08203a}
@@ -783,6 +786,17 @@ function getSelectedMatch(){
 }
 
 function getPrimaryMatch(){
+  // An explicit click outranks every auto-follow rule below - the live match included, and
+  // whatever the filter is. renderPage() runs this on a one-second timer, so without the early
+  // return the selection was overwritten before the user could see it.
+  // It is released by clicking the same row again, switching category, or the match dropping
+  // off this category's board.
+  if(userSelected){
+    const selected = getSelectedMatch();
+    if(selected) return selected;
+    userSelected = false;
+  }
+
   const live = getLiveMatch();
 
   if(live){
@@ -807,15 +821,8 @@ function getPrimaryMatch(){
     }
   }
 
-  if(userSelected && !autoFollowLatest){
-    const selected = getSelectedMatch();
-    if(selected && stateOf(selected)!=="Upcoming") return selected;
-    if(selected && !finished) return selected;
-    userSelected = false;
-  }else if(autoFollowLatest){
-    userSelected = false;
-  }
-
+  // No user selection can survive to here: the early return above either honoured it or
+  // cleared it, so this is the auto-follow path only.
   const fallback = finished || upcoming || matches[0] || null;
 
   if(fallback) selectedMatchId = fallback.id;
@@ -1569,8 +1576,19 @@ const momentumLabel=fourthInnings?"Fourth Innings":"Currently ahead";
 }
 
 function selectMatch(id){
+  // Clicking the pinned row again releases it back to auto-follow.
+  if(userSelected && String(selectedMatchId)===String(id)){
+    clearSelection();
+    return;
+  }
   selectedMatchId=id;
   userSelected=true;
+  renderPage();
+}
+
+function clearSelection(){
+  selectedMatchId="";
+  userSelected=false;
   renderPage();
 }
 
@@ -1609,6 +1627,8 @@ function renderMain(){
     <div class="countdown">${countdown(upcoming)}</div>
   </div>
 </div>`:""}
+
+    ${userSelected?`<div class="pinned-bar"><button class="filter pinned-note" onclick="clearSelection()" title="Showing the match you picked instead of the live one">📌 Pinned · back to auto</button></div>`:""}
 
     <div class="filter-bar">
       <div class="active-filter-label">Showing: ${activeFilter}</div>
