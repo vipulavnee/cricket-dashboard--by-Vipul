@@ -1051,7 +1051,18 @@ function testChaseData(match){
     return {score,parts,runs:parts.map(part=>runs(part)),wickets:parts.map(part=>parseInt(part.match(/\/(\d+)/)?.[1]||"10",10))};
   });
   if(rows.length<2||!rows.every(row=>row.parts.length>=2))return null;
-  const chasing=rows.find(row=>row.wickets[1]<10)||rows[1];
+  // The side batting the fourth innings is the chaser. Find it by inningsId 4, which holds through
+  // a declaration and through a follow-on, then by whoever is at the crease, and only then by the
+  // old "fewer than 10 wickets down in the second knock" guess. That guess broke on a declaration:
+  // England declared on 328/8 against South Africa, so BOTH sides showed fewer than 10 down and
+  // find() returned the first row. Target came out as (150+160)-372+1 = -61, needed clamped to 0,
+  // and the hero read "England needs 0 runs to win" while South Africa still needed 391.
+  const inningsIdsOf=row=>(Array.isArray(row.score?.innings)?row.score.innings:[]).map(entry=>Number(entry?.inningsId));
+  const atCrease=currentScore(match);
+  const chasing=rows.find(row=>inningsIdsOf(row).includes(4))
+    ||(atCrease?rows.find(row=>row.score===atCrease):null)
+    ||rows.find(row=>row.wickets[1]<10)
+    ||rows[1];
   const defending=rows.find(row=>row!==chasing);
   const target=defending.runs.reduce((sum,value)=>sum+value,0)-chasing.runs[0]+1;
   const needed=Math.max(target-chasing.runs[1],0);
@@ -1405,8 +1416,12 @@ function winPredictor(match){
     const atStumps=/stump/i.test(`${match?.status||""} ${match?.liveDetails?.daySession||""} ${match?.rawText||""}`);
     const oversToday=atStumps?0:Number(match?.liveDetails?.oversLeftToday)||0;
     const oversRemaining=Math.max(1,oversToday+Math.max(testDays(match)-day,0)*90);
-    const inningsRate=Number(currentRR(match))||3;
-    const scoringCapacity=inningsRate*oversRemaining;
+    // A fourth-innings side runs out of wickets long before it runs out of overs, so capacity is
+    // the lesser of what the overs allow and what the wickets allow. Projecting the live innings
+    // rate across every remaining over was what inflated this: South Africa, 160/2 off 30 at 5.33
+    // with two days left, came out as 5.33 x 180 = 959 against a 391 target and read 75%.
+    const inningsRate=Math.min(Number(currentRR(match))||3.2,4.5);
+    const scoringCapacity=Math.min(inningsRate*oversRemaining,chase.wicketsLeft*38);
     const runsPerWicket=chase.needed/Math.max(chase.wicketsLeft,1);
 
     let chasePct=25+(chase.wicketsLeft-5)*7;
