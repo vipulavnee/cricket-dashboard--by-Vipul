@@ -1115,15 +1115,31 @@ function crossCheckEspnResults(matches, verification) {
   return checked;
 }
 
+// A Cricbuzz match page embeds ~60 other matches, so neither block can be found by position
+// relative to a bare "matchId". The first such hit sits in the commentary payload, far above any
+// score block: lastIndexOf then found no "matchInfo" at all and fell back (via Math.max(0, -1))
+// to the FIRST one in the document, while the forward scan picked up whatever "matchScore" came
+// next -- another match's. That is how the women's ODI came to render the men's scores.
+// The document holds both shapes. The one the old code landed on carries {id, name, shortName}
+// with players, no venueInfo/startDate/endDate, no currBatTeamId, a truncated status, and team1
+// and team2 in the reverse order of the scorecard; it is never followed by a matchScore. The
+// scorecard shape carries {teamId, teamName, teamSName} and is immediately followed by its own
+// matchScore. So pair them: accept a matchInfo for this match only when a matchScore sits between
+// it and the next matchInfo. The earliest such pair is also the freshest.
 function extractEmbeddedMatchData(html, url) {
   const id = String(getMatchId(url));
   const source = String(html).replace(/\\"/g, '"');
-  const idIndex = source.indexOf(`"matchId":${id}`);
-  if (idIndex < 0) return null;
-  const infoMarker = source.lastIndexOf('"matchInfo":', idIndex);
-  const matchInfo = extractJsonObjectAfter(source, '"matchInfo":', infoMarker);
-  const matchScore = extractJsonObjectAfter(source, '"matchScore":', idIndex);
-  return matchInfo && matchScore && String(matchInfo.matchId) === id ? { matchInfo, matchScore } : null;
+  const markers = [...source.matchAll(/"matchInfo":/g)].map(match => match.index);
+  for (let index = 0; index < markers.length; index += 1) {
+    const matchInfo = extractJsonObjectAfter(source, '"matchInfo":', markers[index]);
+    if (!matchInfo || String(matchInfo.matchId) !== id) continue;
+    const nextInfoMarker = markers[index + 1] ?? source.length;
+    const scoreMarker = source.indexOf('"matchScore":', markers[index]);
+    if (scoreMarker < 0 || scoreMarker >= nextInfoMarker) continue;
+    const matchScore = extractJsonObjectAfter(source, '"matchScore":', scoreMarker);
+    if (matchScore) return { matchInfo, matchScore };
+  }
+  return null;
 }
 
 function extractOwnMatchPanel($) {
